@@ -4,7 +4,8 @@
 // Daftar pengajuan sendiri sudah ikut dikirim lewat /api/data?t=all (field "approvals"),
 // jadi file ini hanya menangani aksi approve/reject (POST).
 import { query } from '../lib/db.js';
-import { requireLogin } from '../lib/auth.js';
+import { requireActive } from '../lib/auth.js';
+import { sanitizeAdminData } from '../lib/statusRules.js';
 
 const TABLES = ['pengaturan', 'karyawan', 'manpower', 'lowongan', 'funnel', 'onboarding', 'kehadiran', 'cuti', 'spd', 'honor', 'surat_tugas', 'lembur', 'lembur_status', 'memo', 'pelanggaran', 'sp'];
 
@@ -21,7 +22,7 @@ export default async function handler(req, res) {
     res.status(405).json({ error: 'Metode tidak didukung' });
     return;
   }
-  const session = requireLogin(req, res);
+  const session = await requireActive(req, res);
   if (!session) return;
   if ((session.role || 'admin') !== 'superadmin') {
     res.status(403).json({ error: 'Hanya Super Admin yang dapat menyetujui/menolak pengajuan.' });
@@ -55,9 +56,14 @@ export default async function handler(req, res) {
       await query(`DELETE FROM "${t}" WHERE id = $1`, [r.record_id]);
     } else {
       const cols = await columnsOf(t);
+      // Jaga-jaga: status bisa saja sudah diputuskan Super Admin setelah pengajuan dibuat.
+      const cur = r.action === 'update' && r.record_id
+        ? (await query(`SELECT * FROM "${t}" WHERE id = $1`, [r.record_id])).rows[0]
+        : null;
+      const safe = sanitizeAdminData(t, payload, cur);
       const data = {};
       for (const c of cols) {
-        if (c !== 'id' && Object.prototype.hasOwnProperty.call(payload, c)) data[c] = payload[c];
+        if (c !== 'id' && Object.prototype.hasOwnProperty.call(safe, c)) data[c] = safe[c];
       }
       const keys = Object.keys(data);
       if (!keys.length) throw new Error('Pengajuan ini tidak memiliki data untuk disimpan');

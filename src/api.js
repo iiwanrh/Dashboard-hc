@@ -45,6 +45,18 @@ export async function approvalAction(id, action, note) {
   return j;
 }
 
+// Keputusan status oleh Super Admin (lihat api/status.js).
+export async function setStatus(table, id, status) {
+  const r = await fetch('/api/status', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ table, id, status }),
+  });
+  const j = await r.json();
+  if (!r.ok || j.error) throw new Error(j.error || 'Gagal mengubah status');
+  return j;
+}
+
 export async function logout() {
   try {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -52,3 +64,23 @@ export async function logout() {
     // abaikan — tetap keluar di sisi client walau request gagal
   }
 }
+
+// ---- Akun & password ----
+async function jf(url, method, body) {
+  const r = await fetch(url, {
+    method,
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let j = {};
+  try { j = await r.json(); } catch { /* respons kosong */ }
+  if (r.status === 401) { const e = new Error(j.error || 'Sesi berakhir'); e.unauthorized = true; throw e; }
+  if (!r.ok || j.error) throw new Error(j.error || 'Permintaan gagal');
+  return j;
+}
+export const listUsers = () => jf('/api/users', 'GET');
+export const createUser = (b) => jf('/api/users', 'POST', b);
+export const updateUser = (b) => jf('/api/users', 'PUT', b);
+export const deleteUser = (id) => jf('/api/users?id=' + id, 'DELETE');
+export const changePassword = (oldPassword, newPassword) => jf('/api/auth/password', 'POST', { oldPassword, newPassword });

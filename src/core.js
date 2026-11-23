@@ -48,6 +48,17 @@ export function setAdmin(v) { ADMIN = v; }
 // (admin ATAU superadmin, keduanya login); CANWRITE = tombol Tambah/Ubah/Hapus/Impor
 // hanya untuk role 'admin'.
 export function setRole(v) { ROLE = v || 'visitor'; ADMIN = ROLE !== 'visitor'; CANWRITE = ROLE === 'admin'; }
+// Tab aktif di halaman Approval (Super Admin) + pengelompokan tabel per menu.
+export let APVTAB = 'recruitment';
+export function setAPVTAB(v) { APVTAB = v || 'recruitment'; }
+export const MENU_GROUPS = [
+    { id: 'recruitment', label: '🧲 Recruitment', tables: ['manpower', 'lowongan', 'funnel', 'onboarding'] },
+    { id: 'operasional', label: '⚙️ Operasional', tables: ['pengaturan', 'kehadiran', 'cuti', 'spd', 'honor', 'surat_tugas', 'lembur', 'lembur_status'] },
+    { id: 'administrasi', label: '🗂️ Administrasi', tables: ['karyawan', 'memo'] },
+    { id: 'er', label: '🤝 Employee Relations', tables: ['pelanggaran', 'sp'] },
+];
+// Tempat chart React (gaya shadcn) — diisi lewat portal di Dashboard.jsx
+export const rslot = k => `<div class="card rchart-slot" data-rchart="${k}"></div>`;
 export const TABLE_LABELS = { pengaturan: 'Pengaturan', karyawan: 'Karyawan', manpower: 'Pengajuan Manpower', lowongan: 'Lowongan', funnel: 'Funnel Kandidat', onboarding: 'Onboarding', kehadiran: 'Kehadiran', cuti: 'Cuti', spd: 'SPD', honor: 'Honor', surat_tugas: 'Surat Tugas', lembur: 'Lembur', lembur_status: 'Status Lembur', memo: 'Memo', pelanggaran: 'Pelanggaran', sp: 'Surat Peringatan (SP)' };
 export const ACT_LABEL = { insert: 'tambah data baru', update: 'ubah data', delete: 'hapus data' };
 export function resetCharts() { CH.forEach(c => c.destroy()); CH = []; Q = []; }
@@ -258,7 +269,7 @@ export const G = {
     // di atas supaya perbandingan "besar kecilnya" tiap perusahaan langsung terlihat.
     headCoShare: () => { const A = PERUSAHAAN.map(c => admStats(c)); return chart('Porsi Headcount Aktif per Perusahaan', 'doughnut', PERUSAHAAN, [{ data: A.map(a => a.aktif) }], { labels: 1 }); },
     funnel: () => chart('Funnel Kandidat per Tahap', 'bar', DB.funnel.map(r => r.tahap), [{ label: 'Kandidat', data: DB.funnel.map(r => +r.jumlah) }], { h: 1 }),
-    mp: () => chart('Status Pengajuan Manpower', 'doughnut', L.mp, [{ data: cnts(DB.manpower, 'status', L.mp) }]),
+    mp: () => rslot('mp'),
     add: () => chart('Penambahan Karyawan per Bulan', 'bar', MON, [{ label: 'Penambahan', data: MON.map((_, i) => cnt(DB.karyawan, k => k.tgl_masuk && k.tgl_masuk.slice(0, 7) == X.y + '-' + String(i + 1).padStart(2, '0'))) }]),
     hadir: () => chart('Persentase Kehadiran per Bulan (%)', 'bar', DB.kehadiran.map(r => bl(r.bulan)), [{ label: '% Hadir', data: DB.kehadiran.map(pct) }]),
     // grafik baru: Izin/Sakit, Cuti, dan Dinas Luar Kota per bulan (menggantikan tabel Rekapan Cuti Karyawan)
@@ -267,7 +278,7 @@ export const G = {
         { label: 'Cuti', data: DB.kehadiran.map(r => +r.cuti || 0) },
         { label: 'Dinas Luar Kota', data: DB.kehadiran.map(r => +r.dinas || 0) }
     ]),
-    honor: () => chart('Total Honor per Status (Rp)', 'bar', L.hon, [{ label: 'Rp', data: L.hon.map((_, i) => X['h' + i]) }]),
+    honor: () => rslot('honor'),
     memo: () => chart('Status Memo', 'doughnut', L.memo, [{ data: cnts(DB.memo, 'status', L.memo) }]),
     sp: () => chart('Status SP', 'doughnut', ['Berlaku', 'Kadaluarsa'], [{ data: [X.spOk, X.spEx] }]),
     plg: () => chart('Pelanggaran per Kategori', 'bar', L.kat, [{ label: 'Jumlah', data: cnts(DB.pelanggaran, 'kategori', L.kat) }])
@@ -510,8 +521,14 @@ export function notifList() {
     // Super Admin hanya mengurus persetujuan perubahan data, bukan operasional sehari-hari —
     // jadi notifikasinya hanya seputar pengajuan yang menunggu keputusan.
     if (ROLE == 'superadmin') {
+        const n = [];
         const pend = cnt(DB.approvals || [], r => r.status == 'pending');
-        return pend ? [{ level: 'in', text: `${pend} pengajuan perubahan data menunggu persetujuan Anda`, href: '#/approvals' }] : [];
+        const mp = cnt(DB.manpower, r => r.status == 'Diajukan' || r.status == 'Pending');
+        const hn = cnt(DB.honor, r => r.status == 'Diajukan');
+        if (pend) n.push({ level: 'in', text: `${pend} pengajuan perubahan data menunggu persetujuan Anda`, href: '#/approvals' });
+        if (mp) n.push({ level: 'in', text: `${mp} pengajuan manpower menunggu keputusan status`, href: '#/approvals' });
+        if (hn) n.push({ level: 'in', text: `${hn} honor SPD menunggu pembayaran`, href: '#/approvals' });
+        return n;
     }
     const n = [];
     (DB.approvals || []).filter(r => r.status != 'pending').slice(0, 5).forEach(r => {
@@ -597,28 +614,65 @@ export const P = {
             tbl('sp', 'B. Surat Peringatan (SP)', ['no_sp', 'nik', nama, { l: 'Departemen', c: r => (DB.karyawan.find(k => k.nik == r.nik) || {}).departemen }, 'jenis_sp', 'tgl_terbit', 'masa_berlaku', { l: 'Batas Berlaku', ty: 'd', c: r => spx(r).b }, { l: 'Sisa Hari', c: r => spx(r).s }, { l: 'Status', bd: 1, c: r => spx(r).st }, 'no_pelanggaran']) +
             chartBlock;
     },
-    // ---------- halaman Approval (khusus Super Admin): setiap data yang ditambah, diubah,
-    // atau dihapus oleh admin masuk sebagai pengajuan di sini dan BARU berlaku di database
-    // setelah Super Admin menyetujuinya. Admin biasa melihat status pengajuannya lewat notifikasi.
+    // Halaman Kelola Akun: isinya komponen React (AkunPage.jsx) yang dipasang di Dashboard.jsx.
+    akun: () => ROLE != 'superadmin'
+        ? head('Kelola Akun', 'Halaman ini khusus untuk akun Super Admin.')
+        : head('Kelola Akun', 'Tambah akun, ubah peran, reset password, dan hapus akun Admin / Super Admin.'),
+    // ---------- halaman Approval (khusus Super Admin): tab per menu. Setiap menu punya
+    // tabel keputusan status (Manpower / Honor) dan tabel pengajuan perubahan data sendiri
+    // supaya tidak tercampur. Admin biasa melihat status pengajuannya lewat notifikasi.
     approvals: () => {
         if (ROLE != 'superadmin')
             return head('Approval', 'Halaman ini khusus untuk akun Super Admin.');
-        const rows = DB.approvals || [], pending = rows.filter(r => r.status == 'pending'), done = rows.filter(r => r.status != 'pending');
-        const ringkas = r => { try {
+        const all = DB.approvals || [];
+        const inGrp = (g, r) => g.tables.includes(r.table_name);
+        const decPending = g => g.id == 'recruitment' ? cnt(DB.manpower, r => r.status == 'Diajukan' || r.status == 'Pending')
+            : g.id == 'operasional' ? cnt(DB.honor, r => r.status == 'Diajukan') : 0;
+        const g = MENU_GROUPS.find(x => x.id == APVTAB) || MENU_GROUPS[0];
+        const mine = all.filter(r => inGrp(g, r));
+        const pending = mine.filter(r => r.status == 'pending'), done = mine.filter(r => r.status != 'pending');
+
+        const tabs = `<div class="tabs" role="tablist">${MENU_GROUPS.map(x => {
+            const n = cnt(all, r => r.status == 'pending' && inGrp(x, r)) + decPending(x);
+            return `<button role="tab" class="tab${x.id == g.id ? ' on' : ''}" data-a="tab" data-v="${x.id}">${x.label}${n ? `<span class="nav-badge">${n > 9 ? '9+' : n}</span>` : ''}</button>`;
+        }).join('')}</div>`;
+
+        // ---- tombol keputusan status (wewenang Super Admin) ----
+        const sbtn = (t, r, v, label, cls = '') => `<button class="btn sm ${cls}" data-a="setstatus" data-t="${t}" data-id="${r.id}" data-v="${v}">${label}</button>`;
+        const decideMp = r => r.status == 'Diajukan'
+            ? `<div class="act">${sbtn('manpower', r, 'Pending', '⏳ Pending')}${sbtn('manpower', r, 'Diterima', '✔ Terima', 'p')}${sbtn('manpower', r, 'Ditolak', '✕ Tolak', 'dg')}</div>`
+            : r.status == 'Pending'
+                ? `<div class="act">${sbtn('manpower', r, 'Diterima', '✔ Terima', 'p')}${sbtn('manpower', r, 'Ditolak', '✕ Tolak', 'dg')}</div>`
+                : '<span class="muted">Sudah final</span>';
+        const decideHn = r => r.status == 'Diajukan' ? sbtn('honor', r, 'Dibayar', '💰 Tandai Dibayar', 'p')
+            : r.status == 'Dibayar' ? '<span class="muted">Sudah dibayar</span>' : '<span class="muted">Menunggu diajukan admin</span>';
+        const urut = (rows, order) => [...rows].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+
+        const decisionTables = g.id == 'recruitment'
+            ? tbl('manpower', 'Keputusan Status Pengajuan Manpower', ['no_pengajuan', 'tgl_pengajuan', 'departemen', 'posisi', 'jumlah', 'pemohon', 'status', 'tgl_keputusan', { l: 'Keputusan', raw: 1, c: decideMp }],
+                { rows: urut(DB.manpower, ['Diajukan', 'Pending', 'Diterima', 'Ditolak']) })
+            : g.id == 'operasional'
+                ? tbl('honor', 'Pembayaran Surat Upah Perjalanan Dinas (Honor)', ['no_spd', { l: 'Nama', c: r => nm((DB.spd.find(s => s.no_surat == r.no_spd) || {}).nik) }, { l: 'Nominal', ty: 'n', rp: 1, c: r => r.nominal }, 'tgl_pengajuan', 'status', 'tgl_dibayar', { l: 'Keputusan', raw: 1, c: decideHn }],
+                    { rows: urut(DB.honor, ['Diajukan', 'Belum diajukan', 'Dibayar']) })
+                : '';
+
+        // ---- tabel pengajuan perubahan data per menu ----
+        const lbl = (t, k) => (col(t, k) || {}).l || k;
+        const ringkas = r => {
             const p = r.payload || {};
-            if (r.action == 'delete')
-                return 'Hapus data ID #' + r.record_id;
-            const keys = Object.keys(p).filter(k => p[k] !== '' && p[k] != null).slice(0, 3);
-            return keys.map(k => `${k}: ${esc(String(p[k]))}`).join(' · ') || '(tidak ada rincian)';
-        }
-        catch {
-            return '';
-        } };
-        const row = (r, withAction) => `<tr><td>${r.requested_at ? fd(String(r.requested_at).slice(0, 10)) : ''}</td><td>${esc(r.requested_by || '')}</td><td>${esc(TABLE_LABELS[r.table_name] || r.table_name)}</td><td>${esc(ACT_LABEL[r.action] || r.action)}</td><td style="max-width:320px;white-space:normal">${ringkas(r)}</td><td>${withAction ? `<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn p" data-a="approve" data-id="${r.id}">✔ Setujui</button><button class="btn" data-a="reject" data-id="${r.id}">✕ Tolak</button></div>` : bd(r.status == 'approved' ? 'Disetujui' : 'Ditolak') + (r.note ? ` <span style="color:var(--m);font-size:12px">— ${esc(r.note)}</span>` : '')}</td></tr>`;
-        const table = (title, list, withAction) => `<div class="card"><div class="ch"><h3>${title}</h3></div><div class="tw"><table><thead><tr><th>Tanggal</th><th>Diajukan oleh</th><th>Tabel</th><th>Aksi</th><th>Rincian</th><th>${withAction ? 'Keputusan' : 'Status'}</th></tr></thead><tbody>${list.length ? list.map(r => row(r, withAction)).join('') : '<tr><td colspan="99" class="empty">Belum ada data</td></tr>'}</tbody></table></div></div>`;
-        return head('Persetujuan Perubahan Data', 'Setiap penambahan, perubahan, dan penghapusan data oleh admin wajib disetujui di sini sebelum benar-benar berlaku.') +
-            kpis([kpi('Menunggu persetujuan', pending.length), kpi('Disetujui', cnt(rows, r => r.status == 'approved'), '', 2), kpi('Ditolak', cnt(rows, r => r.status == 'rejected'), '', 3)]) +
-            table('Menunggu Persetujuan', pending, true) +
-            table('Riwayat Keputusan (50 terakhir)', done.slice(0, 50), false);
+            if (r.action == 'delete') return 'Hapus data ID #' + r.record_id;
+            const keys = Object.keys(p).filter(k => p[k] !== '' && p[k] != null).slice(0, 4);
+            return keys.map(k => `<b>${esc(lbl(r.table_name, k))}</b>: ${esc(String(p[k]))}`).join(' · ') || '(tidak ada rincian)';
+        };
+        const aksi = r => `<div class="act"><button class="btn sm p" data-a="approve" data-id="${r.id}">✔ Setujui</button><button class="btn sm dg" data-a="reject" data-id="${r.id}">✕ Tolak</button></div>`;
+        const hasil = r => bd(r.status == 'approved' ? 'Disetujui' : 'Ditolak') + (r.note ? ` <span class="muted">— ${esc(r.note)}</span>` : '');
+        const row = (r, act) => `<tr><td>${r.requested_at ? fd(String(r.requested_at).slice(0, 10)) : ''}</td><td>${esc(r.requested_by || '')}</td><td>${esc(TABLE_LABELS[r.table_name] || r.table_name)}</td><td>${esc(ACT_LABEL[r.action] || r.action)}</td><td style="max-width:360px;white-space:normal">${ringkas(r)}</td><td>${act ? aksi(r) : hasil(r)}</td></tr>`;
+        const apvTable = (title, list, act) => `<div class="card"><div class="ch"><h3>${title}</h3></div><div class="tw"><table><thead><tr><th>Tanggal</th><th>Diajukan oleh</th><th>Tabel</th><th>Aksi</th><th>Rincian</th><th>${act ? 'Keputusan' : 'Status'}</th></tr></thead><tbody>${list.length ? list.map(r => row(r, act)).join('') : '<tr><td colspan="99" class="empty">Belum ada data</td></tr>'}</tbody></table></div></div>`;
+
+        return head('Persetujuan & Keputusan', 'Pilih menu di bawah. Setiap menu punya tabelnya sendiri agar tidak tercampur.') +
+            kpis([kpi('Menunggu persetujuan', cnt(all, r => r.status == 'pending')), kpi('Disetujui', cnt(all, r => r.status == 'approved'), '', 2), kpi('Ditolak', cnt(all, r => r.status == 'rejected'), '', 3)]) +
+            tabs + decisionTables +
+            apvTable(`Pengajuan Perubahan Data — ${g.label.replace(/^\S+\s/, '')}`, pending, true) +
+            apvTable('Riwayat Keputusan (50 terakhir)', done.slice(0, 50), false);
     }
 };

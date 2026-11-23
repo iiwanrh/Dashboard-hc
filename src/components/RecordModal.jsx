@@ -1,14 +1,23 @@
 import { useState } from 'react';
+import { motion } from 'motion/react';
 import { T, DB } from '../core.js';
 import { api } from '../api.js';
+import { toast } from '../toast.js';
+import { STATUS_RULES, isSuperStatus } from '../../lib/statusRules.js';
 
-// ---------- modal tambah / ubah data (form React asli, controlled input) ----------
+// ---------- modal tambah / ubah data (form React, controlled input) ----------
 export default function RecordModal({ table, id, def, onClose, onSaved }) {
-  const fields = T[table];
+  const rule = STATUS_RULES[table];
   const base = id ? (DB[table].find((x) => x.id == id) || {}) : (def || {});
+  // Status sudah diputuskan Super Admin -> admin hanya bisa melihat.
+  const locked = !!(rule && id && isSuperStatus(table, base.status));
+  // Kolom tanggal keputusan / dibayar diisi otomatis server, jadi tidak ditampilkan.
+  const fields = T[table].filter((f) => !(rule && f.k === rule.dateField));
+
   const [values, setValues] = useState(() => {
     const v = {};
     fields.forEach((f) => { v[f.k] = base[f.k] ?? ''; });
+    if (rule && !id && !rule.adminValues.includes(v.status)) v.status = rule.defaultValue;
     return v;
   });
   const [saving, setSaving] = useState(false);
@@ -20,25 +29,41 @@ export default function RecordModal({ table, id, def, onClose, onSaved }) {
     setSaving(true);
     setErr('');
     try {
-      const r = await api(table, 'POST', values, id);
+      const payload = { ...values };
+      if (locked) delete payload.status;
+      await api(table, 'POST', payload, id);
       await onSaved();
-      if (r && r.pending) alert(`Pengajuan ${id ? 'ubah' : 'tambah'} data berhasil dikirim, menunggu persetujuan Super Admin.`);
+      toast.success(`Pengajuan ${id ? 'ubah' : 'tambah'} data terkirim`, 'Menunggu persetujuan Super Admin.');
     } catch (x) {
       setErr(x.message);
       setSaving(false);
     }
   }
 
+  const cls = 'w-full border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:opacity-60 disabled:cursor-not-allowed';
+
   function Field(f) {
     const v = values[f.k];
-    const cls = 'w-full border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-400';
-    if ('sbk'.includes(f.ty)) {
-      const opts = f.ty === 'k' ? DB.karyawan.map((k) => [k.nik, k.nik + ' — ' + k.nama]) : f.o.map((x) => [x, x]);
+    const isStatus = rule && f.k === 'status';
+    if (isStatus && locked) {
       return (
-        <select value={v} onChange={(e) => set(f.k, e.target.value)} className={cls}>
-          <option value="">—</option>
-          {opts.map(([a, b]) => <option key={a} value={a}>{b}</option>)}
-        </select>
+        <>
+          <input type="text" value={v} disabled className={cls} />
+          <span className="text-[11px] text-amber-600 dark:text-amber-400">Diputuskan Super Admin — tidak dapat diubah admin.</span>
+        </>
+      );
+    }
+    if ('sbk'.includes(f.ty)) {
+      let opts = f.ty === 'k' ? DB.karyawan.map((k) => [k.nik, k.nik + ' — ' + k.nama]) : f.o.map((x) => [x, x]);
+      if (isStatus) opts = rule.adminValues.map((x) => [x, x]);
+      return (
+        <>
+          <select value={v} onChange={(e) => set(f.k, e.target.value)} className={cls}>
+            {!isStatus && <option value="">—</option>}
+            {opts.map(([a, b]) => <option key={a} value={a}>{b}</option>)}
+          </select>
+          {isStatus && <span className="text-[11px] text-slate-400">Status lanjutan ditetapkan oleh Super Admin.</span>}
+        </>
       );
     }
     const type = { d: 'date', m: 'time', n: 'number' }[f.ty] || 'text';
@@ -46,8 +71,17 @@ export default function RecordModal({ table, id, def, onClose, onSaved }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <form onSubmit={submit} className="bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-2xl p-6 w-full max-w-2xl max-h-[90vh] overflow-auto shadow-2xl">
+    <motion.div
+      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <motion.form
+        onSubmit={submit}
+        initial={{ opacity: 0, scale: 0.95, y: 16 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+        className="bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-2xl p-6 w-full max-w-2xl max-h-[90vh] overflow-auto shadow-2xl"
+      >
         <h3 className="text-lg font-semibold mb-4">{id ? 'Ubah' : 'Tambah'} data</h3>
         {err && <div className="bg-red-50 text-red-700 text-sm rounded-lg px-3 py-2 mb-3">{err}</div>}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -64,7 +98,7 @@ export default function RecordModal({ table, id, def, onClose, onSaved }) {
             {saving ? 'Menyimpan…' : 'Simpan'}
           </button>
         </div>
-      </form>
-    </div>
+      </motion.form>
+    </motion.div>
   );
 }

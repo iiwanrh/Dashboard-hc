@@ -1,6 +1,7 @@
 // Pengganti api.php — CRUD generik untuk semua tabel dashboard.
 import { query } from '../lib/db.js';
-import { requireLogin, getSession } from '../lib/auth.js';
+import { requireActive, getActiveSession } from '../lib/auth.js';
+import { sanitizeAdminData } from '../lib/statusRules.js';
 
 const TABLES = ['pengaturan', 'karyawan', 'manpower', 'lowongan', 'funnel', 'onboarding', 'kehadiran', 'cuti', 'spd', 'honor', 'surat_tugas', 'lembur', 'lembur_status', 'memo', 'pelanggaran', 'sp'];
 
@@ -55,8 +56,8 @@ export default async function handler(req, res) {
   // approval_requests (lihat bawah), tidak pernah langsung mengubah tabel aslinya.
   let session = null;
   if (m !== 'GET') {
-    session = requireLogin(req, res);
-    if (!session) return; // requireLogin sudah mengirim 401
+    session = await requireActive(req, res);
+    if (!session) return; // requireActive sudah mengirim 401
   }
 
   try {
@@ -69,7 +70,7 @@ export default async function handler(req, res) {
         const { rows } = await query(`SELECT * FROM "${x}" ORDER BY id`);
         out[x] = rows;
       }
-      const sess = getSession(req);
+      const sess = await getActiveSession(req);
       const role = sess ? (sess.role || 'admin') : null;
       // Super Admin melihat SEMUA pengajuan (untuk disetujui/ditolak); admin hanya
       // melihat riwayat pengajuannya sendiri (lewat notifikasi); pengunjung tidak melihat apa pun.
@@ -114,12 +115,15 @@ export default async function handler(req, res) {
           data[c] = inBody[c] === '' ? null : inBody[c];
         }
       }
-      const keys = Object.keys(data);
+      // Aturan status: admin tidak boleh mengisi status milik Super Admin.
+      const cur = id ? (await query(`SELECT * FROM "${t}" WHERE id = $1`, [id])).rows[0] : null;
+      const safe = sanitizeAdminData(t, data, cur);
+      const keys = Object.keys(safe);
       if (!keys.length) throw new Error('Tidak ada data');
 
       await query(
         `INSERT INTO approval_requests (table_name, action, record_id, payload, requested_by) VALUES ($1,$2,$3,$4,$5)`,
-        [t, id ? 'update' : 'insert', id || null, JSON.stringify(data), session.username]
+        [t, id ? 'update' : 'insert', id || null, JSON.stringify(safe), session.username]
       );
       res.status(200).json({ ok: true, pending: true });
       return;

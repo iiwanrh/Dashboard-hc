@@ -6,7 +6,7 @@ const NAV_MAIN = [{ r: 'dashboard', label: '📊 Dashboard' }, { r: 'recruitment
 const NAV_OPS = [{ r: 'hc', label: 'Operasional HC' }, { r: 'dinas', label: 'Operasional Dinas dan Tugas' }];
 const NAV_ADM = [{ r: 'administrasi_amsa', label: 'Karyawan PT Anugerah Mekanika Sukses Abadi (AMSA)' }, { r: 'administrasi_jala', label: 'Karyawan PT Jala Berikat Nusantara Perkasa (JBNP)' }, { r: 'memo', label: 'Administrasi Memo' }];
 
-export default function Header({ route, role, isAdmin, pendingCount, userName, theme, onToggleTheme, onLoginClick, onLogout, sel, onSelChange }) {
+export default function Header({ route, role, isAdmin, pendingCount, userName, theme, onToggleTheme, onLoginClick, onLogout, onChangePassword, sel, onSelChange }) {
   const isSuperadmin = role === 'superadmin';
   const isAdminRole = role === 'admin';
   const [navOpen, setNavOpen] = useState(false);
@@ -70,6 +70,7 @@ export default function Header({ route, role, isAdmin, pendingCount, userName, t
             ✅ Approval
             {pendingCount > 0 && <span className="nav-badge">{pendingCount > 9 ? '9+' : pendingCount}</span>}
           </a>
+          <a href="#/akun" onClick={onNavigate} className={linkCls('akun')}>👥 Kelola Akun</a>
         </>
       );
     }
@@ -103,6 +104,7 @@ export default function Header({ route, role, isAdmin, pendingCount, userName, t
       {isAdmin ? (
         <>
           <span className="max-w-[110px] truncate text-xs opacity-90">{userName || '—'}</span>
+          <button type="button" onClick={onChangePassword} title="Ganti password" className="w-9 h-9 flex items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 transition">🔒</button>
           <button type="button" onClick={onLogout} title="Keluar dari aplikasi" className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 active:scale-95 transition rounded-lg px-3 py-2 text-sm font-semibold shadow-sm">
             🚪 <span>Keluar</span>
           </button>
