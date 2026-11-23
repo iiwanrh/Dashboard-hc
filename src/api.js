@@ -45,6 +45,33 @@ export async function approvalAction(id, action, note) {
   return j;
 }
 
+// "Setujui semua" / "Tolak semua": kirim bertahap (per 50) supaya aman dari batas waktu server,
+// lalu gabungkan hasilnya. onProgress(selesaiDiproses, total) dipanggil tiap tahap.
+export async function approvalBulk(ids, action, note, onProgress) {
+  const total = { done: 0, failed: 0, skipped: 0, errors: [] };
+  const CHUNK = 50;
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const part = ids.slice(i, i + CHUNK);
+    const r = await fetch('/api/approvals', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: part, action, note }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) {
+      const e = new Error(j.error || 'Gagal memproses pengajuan');
+      e.partial = total; // yang sudah berhasil sebelum error
+      throw e;
+    }
+    total.done += j.done || 0;
+    total.failed += j.failed || 0;
+    total.skipped += j.skipped || 0;
+    total.errors.push(...(j.errors || []));
+    if (onProgress) onProgress(Math.min(i + CHUNK, ids.length), ids.length);
+  }
+  return total;
+}
+
 // Keputusan status oleh Super Admin (lihat api/status.js).
 export async function setStatus(table, id, status) {
   const r = await fetch('/api/status', {

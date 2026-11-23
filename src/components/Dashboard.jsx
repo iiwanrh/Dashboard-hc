@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom';
 import { animate, stagger } from 'animejs';
 import {
   $$, esc, iso, S, P, DB, setDB, setSEL, setADMSORT, setAPVTAB, setX, setRole as setCoreRole,
-  resetCharts, runChartQueue, exportTable, downloadTemplate, importKaryawan, importSummary,
+  resetCharts, runChartQueue, exportTable, downloadTemplate, importKaryawan, importSummary, MENU_GROUPS,
 } from '../core.js';
-import { api, approvalAction, setStatus, logout as apiLogout } from '../api.js';
+import { api, approvalAction, approvalBulk, setStatus, logout as apiLogout } from '../api.js';
 import { toast } from '../toast.js';
 import Header from './Header.jsx';
 import RecordModal from './RecordModal.jsx';
@@ -214,6 +214,58 @@ export default function Dashboard({ role: initialRole, userName: initialUserName
         await reload();
         toast.success('Status diperbarui', `Status kini "${v}". Tampilan admin ikut berubah.`);
       } catch (x) { toast.error('Gagal mengubah status', x.message); }
+      return;
+    }
+
+    // ---- "Setujui semua" / "Tolak semua": semua pengajuan yang masih menunggu di menu (tab) ini ----
+    if (a === 'approveall' || a === 'rejectall') {
+      const grp = MENU_GROUPS.find((x) => x.id === v);
+      const ids = (DB.approvals || []).filter((r) => r.status === 'pending' && grp && grp.tables.includes(r.table_name)).map((r) => r.id);
+      if (!ids.length) { toast.info('Tidak ada pengajuan', 'Semua pengajuan di menu ini sudah diproses.'); return; }
+      const label = grp.label.replace(/^\S+\s/, '');
+      const approve = a === 'approveall';
+      let note = '';
+      if (approve) {
+        if (!(await askConfirm(`${ids.length} pengajuan di menu ${label} akan langsung diterapkan ke database. Tindakan ini tidak dapat dibatalkan.`, { title: `Setujui semua (${ids.length}) pengajuan?`, variant: 'approve', confirmLabel: `✅ Ya, setujui ${ids.length}` }))) return;
+      } else {
+        note = await askConfirm(`${ids.length} pengajuan di menu ${label} akan ditolak. Data tidak diubah sama sekali.`, {
+          title: `Tolak semua (${ids.length}) pengajuan?`, variant: 'reject', confirmLabel: `✕ Ya, tolak ${ids.length}`,
+          input: { label: 'Alasan penolakan (opsional, berlaku untuk semuanya)', placeholder: 'Tulis alasan singkat…' },
+        });
+        if (note === null) return;
+      }
+      setBusy(`Memproses ${ids.length} pengajuan…`);
+      try {
+        const res = await approvalBulk(ids, approve ? 'approve' : 'reject', note, (n, tot) => setBusy(`Memproses pengajuan… ${n}/${tot}`));
+        await reload();
+        setBusy('');
+        if (res.failed) toast.error(`${res.done} berhasil, ${res.failed} gagal`, res.errors[0] || 'Sebagian pengajuan tidak dapat diproses.');
+        else toast.success(approve ? `${res.done} pengajuan disetujui` : `${res.done} pengajuan ditolak`, approve ? 'Perubahan sudah diterapkan.' : 'Data tidak diubah.');
+      } catch (x) {
+        await reload().catch(() => {});
+        setBusy('');
+        toast.error('Proses massal berhenti', `${x.message}${x.partial?.done ? ` — ${x.partial.done} pengajuan sudah berhasil diproses.` : ''}`);
+      }
+      return;
+    }
+
+    // ---- keputusan status massal: Manpower (Terima/Tolak semua) & Honor (Tandai semua dibayar) ----
+    if (a === 'bulkstatus') {
+      const rows = t === 'manpower' ? DB.manpower.filter((r) => r.status === 'Diajukan' || r.status === 'Pending')
+        : t === 'honor' ? DB.honor.filter((r) => r.status === 'Diajukan') : [];
+      if (!rows.length) { toast.info('Tidak ada data', 'Tidak ada yang menunggu keputusan.'); return; }
+      const nama = t === 'manpower' ? 'pengajuan manpower' : 'honor';
+      const c = STATUS_COPY[v];
+      if (!c || !(await askConfirm(`${rows.length} ${nama} akan diubah menjadi "${v}" sekaligus; tanggal keputusan terisi otomatis.`, { title: `${c.ok.replace(/^\S+\s/, '')} untuk ${rows.length} data?`, variant: c.variant, confirmLabel: `${c.ok} (${rows.length})` }))) return;
+      let ok = 0, fail = 0, firstErr = '';
+      for (let i = 0; i < rows.length; i++) {
+        setBusy(`Memproses… ${i + 1}/${rows.length}`);
+        try { await setStatus(t, rows[i].id, v); ok++; } catch (x) { fail++; firstErr = firstErr || x.message; }
+      }
+      await reload();
+      setBusy('');
+      if (fail) toast.error(`${ok} berhasil, ${fail} gagal`, firstErr);
+      else toast.success(`${ok} data diperbarui`, `Status kini "${v}". Tampilan admin ikut berubah.`);
       return;
     }
 

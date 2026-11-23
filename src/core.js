@@ -11,8 +11,14 @@ export const $ = (s, e = document) => e.querySelector(s);
 export const $$ = (s, e = document) => [...e.querySelectorAll(s)];
 export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 export const DEPT = ['PPIC', 'Production Assembly', 'General Affairs', 'Finance & Accounting', 'Human Capital', 'Intelegent System Engineering', 'Production Engineering', 'QA & QC', 'Production Fabrication', 'Product Development', 'Design Engineering', 'Procurement', 'Board of Directors (Staff Ahli)', 'Secretary', 'PMO', 'Product Support'];
-export const PERUSAHAAN = ['PT Anugerah Mekanika Sukses Abadi (AMSA)', 'PT Jala Berikat Nusantara Perkasa (JBNP)'];
-export const L = { tipe: ['PKWTT', 'PKWT', 'PHL'], ks: ['Aktif', 'Resign'], jk: ['PKWT', 'PKWTT', 'HARIAN'], mp: ['Diajukan', 'Pending', 'Diterima', 'Ditolak'], lw: ['Open', 'On Progress', 'Closed'], ob: ['Terjadwal', 'Berlangsung', 'Selesai'], cuti: ['Tahunan', 'Sakit', 'Melahirkan', 'Besar', 'Lainnya'], sc: ['Diajukan', 'Disetujui', 'Ditolak'], hon: ['Belum diajukan', 'Diajukan', 'Dibayar'], hl: ['Hari Kerja', 'Sabtu', 'Minggu', 'Hari Libur'], memo: ['Draft', 'Terbit', 'Arsip'], kat: ['Ringan', 'Sedang', 'Berat'], sp: ['SP1', 'SP2', 'SP3'], gender: ['Laki-laki', 'Perempuan'], pendidikan: ['SMP', 'SMA/SMK', 'D3', 'S1', 'S2', 'S3'] };
+// Nilai kanonik kolom "perusahaan" di database = NAMA LENGKAP perusahaan (dipakai filter halaman, form, impor Excel, dan chart).
+export const CO_AMSA = 'PT Anugerah Mekanika Sukses Abadi (AMSA)', CO_JALA = 'PT Jala Berikat Nusantara Perkasa (JBNP)';
+export const PERUSAHAAN = [CO_AMSA, CO_JALA];
+// Nama panjang / variasi penulisan → nilai kanonik. Data lama yang tersimpan dengan nama panjang
+// otomatis dikenali, sehingga ikut terhitung di KPI dan tampil di halaman perusahaannya.
+export const coKey = v => { const t = String(v ?? '').trim().toLowerCase(); return /amsa|anugerah|mekanika/.test(t) ? CO_AMSA : /jala|berikat|jbnp/.test(t) ? CO_JALA : String(v ?? '').trim(); };
+export const tipeKey = v => { const t = String(v ?? '').trim(); return /^pkwtt$/i.test(t) ? 'Tetap' : /^pkwt$/i.test(t) ? 'Kontrak' : t; };
+export const L = { tipe: ['Tetap', 'Kontrak', 'PHL'], ks: ['Aktif', 'Resign'], jk: ['PKWT', 'PKWTT', 'HARIAN'], mp: ['Diajukan', 'Pending', 'Diterima', 'Ditolak'], lw: ['Open', 'On Progress', 'Closed'], ob: ['Terjadwal', 'Berlangsung', 'Selesai'], cuti: ['Tahunan', 'Sakit', 'Melahirkan', 'Besar', 'Lainnya'], sc: ['Diajukan', 'Disetujui', 'Ditolak'], hon: ['Belum diajukan', 'Diajukan', 'Dibayar'], hl: ['Hari Kerja', 'Sabtu', 'Minggu', 'Hari Libur'], memo: ['Draft', 'Terbit', 'Arsip'], kat: ['Ringan', 'Sedang', 'Berat'], sp: ['SP1', 'SP2', 'SP3'], gender: ['Laki-laki', 'Perempuan'], pendidikan: ['SMP', 'SMA/SMK', 'D3', 'S1', 'S2', 'S3'] };
 // ---------- definisi field form (k=kolom DB, l=label, ty: t teks, n angka, d tanggal, m jam, s pilihan, b pilihan+badge, k pilih karyawan)
 const F = (k, l, ty = 't', o) => ({ k, l, ty, o });
 export const T = {
@@ -35,7 +41,12 @@ export const T = {
 };
 // ---------- helper (tema gelap/terang kini dikelola React, lihat App.jsx)
 export let DB = {}, X = {}, SEL = '', Q = [], CH = [], ADMSORT = 'nama', ADMIN = false, ROLE = 'visitor', CANWRITE = false;
-export function setDB(v) { DB = v; }
+export function setDB(v) {
+    // Samakan penulisan perusahaan & tipe karyawan (data lama / hasil input form) sebelum dipakai di KPI dan tabel.
+    if (v && Array.isArray(v.karyawan))
+        v.karyawan = v.karyawan.map(k => ({ ...k, perusahaan: coKey(k.perusahaan), tipe: tipeKey(k.tipe) }));
+    DB = v;
+}
 export function setSEL(v) { SEL = v; }
 export function setADMSORT(v) { ADMSORT = v; }
 export function setX(v) { X = v; }
@@ -99,8 +110,11 @@ export function S() {
     L.tipe.forEach(t => s[t] = cnt(ak, k => k.tipe == t));
     s.resign = cnt(K, k => k.status == 'Resign');
     s.segera = cnt(K, k => k.tipe == 'Kontrak' && kst(k) == 'Segera Berakhir');
-    s.amsa = admStats('PT Amsa');
-    s.jala = admStats('PT Jala');
+    // karyawan yang kolom perusahaannya kosong / tidak dikenali: terhitung di total aktif, tetapi tidak muncul di halaman PT mana pun
+    s.tanpaPT = K.filter(k => !PERUSAHAAN.includes(k.perusahaan));
+    s.aktifTanpaPT = cnt(s.tanpaPT, k => k.status == 'Aktif');
+    s.amsa = admStats(CO_AMSA);
+    s.jala = admStats(CO_JALA);
     s.mpOk = cnt(DB.manpower, r => r.status == 'Diterima');
     s.lw = cnt(DB.lowongan, r => r.status == 'Open' || r.status == 'On Progress');
     s.pel = sum(DB.lowongan, 'pelamar');
@@ -210,7 +224,7 @@ function trendRows(co) {
 }
 export const G = {
     head: () => {
-        const R = deptRows(), d = R.map(r => r.d), TC = { PKWTT: '#10b981', PKWT: '#4f46e5', PHL: '#f59e0b' }, tot = R.reduce((a, r) => a + r.tot, 0);
+        const R = deptRows(), d = R.map(r => r.d), TC = { Tetap: '#10b981', Kontrak: '#4f46e5', PHL: '#f59e0b' }, tot = R.reduce((a, r) => a + r.tot, 0);
         // Klik salah satu batang → lompat & sorot baris departemen itu di tabel di bawahnya (interaktif).
         const onBarClick = (label) => { const tr = document.querySelector(`[data-dept="${CSS.escape(label)}"]`); if (!tr)
             return; tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); tr.classList.remove('row-flash'); void tr.offsetWidth; tr.classList.add('row-flash'); };
@@ -218,7 +232,7 @@ export const G = {
         return chart('Headcount Aktif per Departemen', 'bar', d, L.tipe.map(t => ({ label: t, color: TC[t], data: R.map(r => r[t]) })), { h: 1, st: 1, labels: 1, pill: 1, onBarClick, tooltipFooter });
     },
     headTbl: () => {
-        const R = deptRows(), tot = { d: 'TOTAL', PKWTT: 0, PKWT: 0, PHL: 0, tot: 0, all: 1 };
+        const R = deptRows(), tot = { d: 'TOTAL', Tetap: 0, Kontrak: 0, PHL: 0, tot: 0, all: 1 };
         R.forEach(r => { L.tipe.forEach(t => tot[t] += r[t]); tot.tot += r.tot; });
         const B = (r, v) => r.all ? `<b>${v}</b>` : v;
         return tbl('headcount_departemen', 'Tabel Headcount Aktif per Departemen', [
@@ -246,7 +260,7 @@ export const G = {
     headBlock: () => `<div class="g">${G.head()}${G.headTrend()}</div><div class="g">${G.headTbl()}${G.trendTbl()}</div>`,
     // ---- headcount per perusahaan (PT Amsa vs PT Jala)
     headCo: () => {
-        const TC = { PKWTT: '#10b981', Kontrak: '#4f46e5', PHL: '#f59e0b' }, A = PERUSAHAAN.map(c => admStats(c));
+        const TC = { Tetap: '#10b981', Kontrak: '#4f46e5', PHL: '#f59e0b' }, A = PERUSAHAAN.map(c => admStats(c));
         return chart('Headcount Aktif per Perusahaan', 'bar', PERUSAHAAN, L.tipe.map(t => ({ label: t, color: TC[t], data: A.map(a => a[t]) })), { st: 1, labels: 1, pill: 1 });
     },
     headCoTrend: () => {
@@ -254,7 +268,7 @@ export const G = {
         return chart('Tren Headcount Aktif per Perusahaan — 12 Bulan Terakhir', 'line', R[0].map(r => r.label), PERUSAHAAN.map((c, i) => ({ label: c, color: CC[i % CC.length], data: R[i].map(r => r.akhir), borderColor: CC[i % CC.length], backgroundColor: CC[i % CC.length], tension: .35, borderWidth: 3, pointRadius: 4, fill: false })));
     },
     headCoTbl: () => {
-        const R = PERUSAHAAN.map(c => ({ c, ...admStats(c) })), tot = { c: 'TOTAL', PKWTT: 0, Kontrak: 0, PHL: 0, aktif: 0, all: 1 };
+        const R = PERUSAHAAN.map(c => ({ c, ...admStats(c) })), tot = { c: 'TOTAL', Tetap: 0, Kontrak: 0, PHL: 0, aktif: 0, all: 1 };
         R.forEach(r => { L.tipe.forEach(t => tot[t] += r[t]); tot.aktif += r.aktif; });
         const B = (r, v) => r.all ? `<b>${v}</b>` : v;
         return tbl('headcount_perusahaan', 'Tabel Headcount Aktif per Perusahaan', [
@@ -324,13 +338,21 @@ function admAll(co) {
   <select id="admSortSel" class="btn">${opt('nama', 'Urutkan: Nama (A-Z)')}${opt('status', 'Urutkan: Status')}${opt('tipe', 'Urutkan: Tipe')}${opt('departemen', 'Urutkan: Departemen')}${opt('tgl_masuk', 'Urutkan: Tgl Masuk (terbaru)')}</select>
   ${CANWRITE ? `<label class="btn p imp" title="Impor daftar karyawan dari file Excel">⬆ Impor Excel<input type="file" id="impFile" accept=".xlsx,.xls,.csv" hidden></label>
   <button class="btn" data-a="tpl" data-t="karyawan" title="Unduh template Excel untuk impor">⬇ Template</button>` : ''}
-  <button class="btn" data-a="export" data-t="${co ? 'karyawan_' + co.replace(/\s+/g, '_') : 'semua_karyawan'}">⬇ Export Excel</button>
+  <button class="btn" data-a="export" data-t="${co ? 'karyawan_' + co.replace(/\([^)]*\)/g, '').trim().replace(/\s+/g, '_') : 'semua_karyawan'}">⬇ Export Excel</button>
   ${CANWRITE ? `<button class="btn p" data-a="add" data-t="karyawan" data-def='${JSON.stringify({ status: 'Aktif', perusahaan: co || '' })}'>＋ Tambah</button>` : ''}</div>
   <div class="tw"><table><thead><tr>${cols.map(c => `<th>${c.l}</th>`).join('')}${CANWRITE ? '<th></th>' : ''}</tr></thead><tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${cell(r, c)}</td>`).join('')}${CANWRITE ? `<td class="ac"><button data-a="edit" data-t="karyawan" data-id="${r.id}" title="Ubah">✎</button><button data-a="del" data-t="karyawan" data-id="${r.id}" title="Hapus">🗑</button></td>` : ''}</tr>`).join('') || '<tr><td colspan="99" class="empty">Belum ada data</td></tr>'}</tbody></table></div></div>`;
 }
+// Kartu peringatan (khusus login): daftar karyawan yang perusahaannya kosong/tidak dikenali.
+// Mereka ikut terhitung di KPI "Karyawan aktif" tetapi tidak tampil di halaman PT Amsa / PT Jala,
+// jadi perlu dilengkapi (Ubah → pilih Perusahaan) atau dihapus bila hanya data percobaan.
+function orphanCard() {
+    if (!X.tanpaPT || !X.tanpaPT.length)
+        return '';
+    return tbl('karyawan', `⚠ Karyawan Belum Memiliki Perusahaan (${X.tanpaPT.length}) — ikut terhitung di KPI, tetapi tidak tampil di halaman kedua perusahaan`, ['nik', 'nama', 'perusahaan', 'departemen', 'tipe', 'status', 'tgl_masuk'], { rows: X.tanpaPT });
+}
 // isi halaman Administrasi per perusahaan (PT Amsa / PT Jala)
 function admPageBody(co) {
-    const st = co == 'PT Jala' ? X.jala : X.amsa;
+    const st = co == CO_JALA ? X.jala : X.amsa;
     const kpisBlock = kpis([kpi('Karyawan tetap', st.Tetap), kpi('Karyawan kontrak', st.Kontrak, '', 1), kpi('PHL', st.PHL, '', 2), kpi('Total aktif', st.aktif, '', 3), kpi('Resign (total)', st.resign, '', 4), kpi('Kontrak segera berakhir', st.segera, 'Sisa ≤ 30 hari', 5)]);
     // Tampilan pengunjung (belum login admin): hanya KPI, tabel headcount aktif per
     // departemen, dan daftar nama karyawan (NIK/Nama/Departemen saja) — detail lain
@@ -419,11 +441,11 @@ const normStatus = v => { const t = sv(v).toLowerCase(); return /resign|keluar|n
 const normJK = v => { const t = sv(v).trim().toUpperCase(); return t; };
 const normGender = v => { const t = sv(v).trim().toLowerCase(); return /^l|laki|pria|male/.test(t) ? 'Laki-laki' : /^p|perempuan|wanita|female/.test(t) ? 'Perempuan' : ''; };
 const normPendidikan = v => { const t = sv(v).trim().toUpperCase().replace(/\s+/g, ''); const m = { SMP: 'SMP', SMA: 'SMA/SMK', SMK: 'SMA/SMK', 'SMA/SMK': 'SMA/SMK', D3: 'D3', S1: 'S1', S2: 'S2', S3: 'S3' }; return m[t] || ''; };
-const normPerusahaan = v => { const t = sv(v).trim().toLowerCase(); return /amsa/.test(t) ? 'PT Amsa' : /jala/.test(t) ? 'PT Jala' : ''; };
+const normPerusahaan = v => { const t = sv(v).trim().toLowerCase(); return /amsa|anugerah|mekanika/.test(t) ? CO_AMSA : /jala|berikat|jbnp/.test(t) ? CO_JALA : ''; };
 export function downloadTemplate(kind) {
     const aoa = kind == 'kontrak'
         ? [['NIK', 'Nama', 'Departemen', 'Jabatan', 'No. Kontrak', 'Jenis Kontrak', 'Mulai Kontrak', 'Berakhir'], ['EMP101', 'Contoh Nama', 'General Affairs', 'Staff GA', 'KK/HC/2026/010', 'PKWT', '2026-01-01', '2026-12-31']]
-        : [['NIK', 'Nama', 'Perusahaan', 'Departemen', 'Tipe', 'Jenis Kelamin', 'Tanggal Lahir', 'Pendidikan Terakhir', 'Tanggal Masuk', 'Tanggal Tetap', 'Tanggal Resign', 'Status', 'Jabatan', 'Alasan Resign'], ['EMP101', 'Contoh Nama', 'PT Amsa', 'General Affairs', 'Kontrak', 'Laki-laki', '1995-06-15', 'S1', '2026-01-01', '', '', 'Aktif', 'Staff GA', '']];
+        : [['NIK', 'Nama', 'Perusahaan', 'Departemen', 'Tipe', 'Jenis Kelamin', 'Tanggal Lahir', 'Pendidikan Terakhir', 'Tanggal Masuk', 'Tanggal Tetap', 'Tanggal Resign', 'Status', 'Jabatan', 'Alasan Resign'], ['EMP101', 'Contoh Nama', CO_AMSA, 'General Affairs', 'Kontrak', 'Laki-laki', '1995-06-15', 'S1', '2026-01-01', '', '', 'Aktif', 'Staff GA', '']];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Data');
     XLSX.writeFile(wb, kind == 'kontrak' ? 'template_kontrak_kerja.xlsx' : 'template_karyawan.xlsx');
@@ -536,7 +558,7 @@ export function notifList() {
         n.push({ level: ok ? 'in' : 'er', text: `Pengajuan ${ACT_LABEL[r.action] || r.action} pada ${TABLE_LABELS[r.table_name] || r.table_name} telah ${ok ? 'disetujui' : 'ditolak'} Super Admin${r.note ? ' — ' + r.note : ''}`, href: '#/dashboard' });
     });
     DB.karyawan.filter(k => k.tipe == 'Kontrak').forEach(k => {
-        const st = kst(k), href = '#/' + (k.perusahaan == 'PT Jala' ? 'administrasi_jala' : 'administrasi_amsa');
+        const st = kst(k), href = '#/' + (k.perusahaan == CO_JALA ? 'administrasi_jala' : 'administrasi_amsa');
         if (st == 'Segera Berakhir')
             n.push({ level: 'wa', text: `Kontrak ${k.nama} (${k.departemen}) berakhir ${dd(k.berakhir, SEL)} hari lagi — ${fd(k.berakhir)}`, href });
         else if (st == 'Berakhir')
@@ -561,11 +583,12 @@ export const P = {
     dashboard: () => (ADMIN
         ? head('Dashboard', 'Ringkasan seluruh halaman. Seluruh angka dan grafik terhubung otomatis ke database dan mengikuti tanggal terpilih.')
         : heroHead('Welcome To Human Capital Dashboard Amsa Reformasi', 'Ringkasan seluruh halaman. Seluruh angka dan grafik terhubung otomatis ke database dan mengikuti tanggal terpilih.')) +
-        (ADMIN ? kpis([kpi('Karyawan aktif', X.aktif, 'Tetap + kontrak + PHL'), kpi('Lowongan aktif', X.lw, 'Open & On Progress', 1), kpi('Kehadiran (periode)', (X.hadir * 100).toFixed(1) + '%', 'Masuk ÷ (basis × hari kerja)', 3), kpi('SPD berjalan', X.spdJalan, 'Surat dinas aktif', 2), kpi('SP berlaku', X.spOk, 'Masih dalam masa berlaku', 4), kpi('Memo draft', X.draft, 'Belum diterbitkan', 5)]) : '') +
+        (ADMIN ? kpis([kpi('Karyawan aktif', X.aktif, X.aktifTanpaPT ? '⚠ ' + X.aktifTanpaPT + ' belum punya perusahaan (lihat tabel di bawah)' : 'Tetap + kontrak + PHL'), kpi('Lowongan aktif', X.lw, 'Open & On Progress', 1), kpi('Kehadiran (periode)', (X.hadir * 100).toFixed(1) + '%', 'Masuk ÷ (basis × hari kerja)', 3), kpi('SPD berjalan', X.spdJalan, 'Surat dinas aktif', 2), kpi('SP berlaku', X.spOk, 'Masih dalam masa berlaku', 4), kpi('Memo terbit', X.terbit, 'Sudah diterbitkan', 5)]) : '') +
+        (ADMIN ? orphanCard() : '') +
         sec('Recruitment', 'recruitment', kpis([kpi('Manpower diterima', X.mpOk), kpi('Lowongan aktif', X.lw, '', 1), kpi('Total pelamar', X.pel, '', 2), kpi('Kandidat diproses', X.proses, '', 3), kpi('Kandidat diterima', X.fnOk, '', 4), kpi('Onboarding (thn ini)', X.onb, '', 5)]) + `<div class="g"><div>${tbl('funnel', 'Funnel Kandidat (isi jumlah manual)', ['tahap', 'jumlah'])}</div>${G.funnel()}${G.mp()}</div>`) +
         sec('Operasional HC (Kehadiran & Cuti)', 'hc', kpis([kpi('Rata-rata kehadiran', (X.hadir * 100).toFixed(1) + '%'), kpi('Karyawan masuk', nf(X.masuk), 'orang-hari', 1), kpi('Izin / sakit', nf(X.izin), 'orang-hari', 2), kpi('Cuti', nf(X.cuti), 'orang-hari', 3), kpi('Dinas luar kota', nf(X.dinas), 'orang-hari', 4), kpi('Resign (periode)', X.resignP, '', 5)])) +
-        sec('Administrasi — PT Amsa', 'administrasi_amsa', kpis([kpi('Karyawan tetap', X.amsa.Tetap), kpi('Karyawan kontrak', X.amsa.Kontrak, '', 1), kpi('PHL', X.amsa.PHL, '', 2), kpi('Total aktif', X.amsa.aktif, '', 3), kpi('Resign (total)', X.amsa.resign, '', 4), kpi('Kontrak segera berakhir', X.amsa.segera, 'Sisa ≤ 30 hari', 5)])) +
-        sec('Administrasi — PT Jala', 'administrasi_jala', kpis([kpi('Karyawan tetap', X.jala.Tetap), kpi('Karyawan kontrak', X.jala.Kontrak, '', 1), kpi('PHL', X.jala.PHL, '', 2), kpi('Total aktif', X.jala.aktif, '', 3), kpi('Resign (total)', X.jala.resign, '', 4), kpi('Kontrak segera berakhir', X.jala.segera, 'Sisa ≤ 30 hari', 5)])) +
+        sec('Administrasi — ' + CO_AMSA, 'administrasi_amsa', kpis([kpi('Karyawan tetap', X.amsa.Tetap), kpi('Karyawan kontrak', X.amsa.Kontrak, '', 1), kpi('PHL', X.amsa.PHL, '', 2), kpi('Total aktif', X.amsa.aktif, '', 3), kpi('Resign (total)', X.amsa.resign, '', 4), kpi('Kontrak segera berakhir', X.amsa.segera, 'Sisa ≤ 30 hari', 5)])) +
+        sec('Administrasi — ' + CO_JALA, 'administrasi_jala', kpis([kpi('Karyawan tetap', X.jala.Tetap), kpi('Karyawan kontrak', X.jala.Kontrak, '', 1), kpi('PHL', X.jala.PHL, '', 2), kpi('Total aktif', X.jala.aktif, '', 3), kpi('Resign (total)', X.jala.resign, '', 4), kpi('Kontrak segera berakhir', X.jala.segera, 'Sisa ≤ 30 hari', 5)])) +
         `<div class="sh"><h2>📊 Headcount Aktif per Departemen</h2></div><div class="g">${G.head()}${G.headTbl()}</div>` +
         `<div class="sh"><h2>🏢 Headcount Aktif per Perusahaan</h2></div><div class="g">${G.headCo()}${G.headCoShare()}</div><div class="g">${G.headCoTbl()}</div>` +
         sec('Administrasi Memo', 'memo', kpis([kpi('Total memo', X.memo), kpi('Memo terbit', X.terbit, '', 3), kpi('Memo draft', X.draft, '', 2), kpi('Memo bulan ini', X.memoB, '', 1)]) + `<div class="g">${G.memo()}</div>`) +
@@ -595,8 +618,8 @@ export const P = {
         tbl('surat_tugas', 'A. Surat Tugas (Area Jabodetabek)', ['no_surat', 'tanggal', 'nik', nama, 'tujuan', 'mulai', 'selesai', { l: 'Durasi (hari)', c: r => dur(r.mulai, r.selesai) }]) +
         tbl('spd', 'B. Surat Perjalanan Dinas (SPD) — Keluar Kota', ['no_surat', 'tgl_surat', 'nik', nama, 'kota', 'berangkat', 'kembali', { l: 'Durasi (hari)', c: r => dur(r.berangkat, r.kembali) }, 'keperluan']) +
         `<div class="g w">${tbl('honor', 'C. Surat Upah Perjalanan Dinas (Honor)', ['no_spd', { l: 'Nama', c: r => nm((DB.spd.find(s => s.no_surat == r.no_spd) || {}).nik) }, { l: 'Nominal', ty: 'n', rp: 1, c: r => r.nominal }, 'tgl_pengajuan', 'status', 'tgl_dibayar', 'keterangan'])}${G.honor()}</div>`,
-    administrasi_amsa: () => admPageBody('PT Amsa'),
-    administrasi_jala: () => admPageBody('PT Jala'),
+    administrasi_amsa: () => admPageBody(CO_AMSA),
+    administrasi_jala: () => admPageBody(CO_JALA),
     // Memo: pengunjung hanya melihat memo yang berstatus "Terbit" untuk semua karyawan;
     // Draft/Arsip (dan isinya) hanya untuk admin.
     memo: () => head('Administrasi Memo', ADMIN ? 'Memo internal perusahaan. Ubah status (Draft / Terbit / Arsip) lewat tombol ubah.' : 'Memo internal perusahaan yang sudah terbit.') +
@@ -648,11 +671,19 @@ export const P = {
             : r.status == 'Dibayar' ? '<span class="muted">Sudah dibayar</span>' : '<span class="muted">Menunggu diajukan admin</span>';
         const urut = (rows, order) => [...rows].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
 
+        // ---- tombol massal (hemat waktu setelah impor Excel / banyak pengajuan) ----
+        const bulkBar = (n, text, btns) => n ? `<div class="bulkbar"><span class="muted">${n} ${text}</span><div class="act">${btns}</div></div>` : '';
+        const mpPend = cnt(DB.manpower, r => r.status == 'Diajukan' || r.status == 'Pending'), hnPend = cnt(DB.honor, r => r.status == 'Diajukan');
+        const bulkMp = bulkBar(mpPend, 'pengajuan manpower menunggu keputusan:',
+            `<button class="btn sm p" data-a="bulkstatus" data-t="manpower" data-v="Diterima">✔ Terima semua (${mpPend})</button><button class="btn sm dg" data-a="bulkstatus" data-t="manpower" data-v="Ditolak">✕ Tolak semua (${mpPend})</button>`);
+        const bulkHn = bulkBar(hnPend, 'honor berstatus Diajukan:',
+            `<button class="btn sm p" data-a="bulkstatus" data-t="honor" data-v="Dibayar">💰 Tandai semua dibayar (${hnPend})</button>`);
+
         const decisionTables = g.id == 'recruitment'
-            ? tbl('manpower', 'Keputusan Status Pengajuan Manpower', ['no_pengajuan', 'tgl_pengajuan', 'departemen', 'posisi', 'jumlah', 'pemohon', 'status', 'tgl_keputusan', { l: 'Keputusan', raw: 1, c: decideMp }],
+            ? bulkMp + tbl('manpower', 'Keputusan Status Pengajuan Manpower', ['no_pengajuan', 'tgl_pengajuan', 'departemen', 'posisi', 'jumlah', 'pemohon', 'status', 'tgl_keputusan', { l: 'Keputusan', raw: 1, c: decideMp }],
                 { rows: urut(DB.manpower, ['Diajukan', 'Pending', 'Diterima', 'Ditolak']) })
             : g.id == 'operasional'
-                ? tbl('honor', 'Pembayaran Surat Upah Perjalanan Dinas (Honor)', ['no_spd', { l: 'Nama', c: r => nm((DB.spd.find(s => s.no_surat == r.no_spd) || {}).nik) }, { l: 'Nominal', ty: 'n', rp: 1, c: r => r.nominal }, 'tgl_pengajuan', 'status', 'tgl_dibayar', { l: 'Keputusan', raw: 1, c: decideHn }],
+                ? bulkHn + tbl('honor', 'Pembayaran Surat Upah Perjalanan Dinas (Honor)', ['no_spd', { l: 'Nama', c: r => nm((DB.spd.find(s => s.no_surat == r.no_spd) || {}).nik) }, { l: 'Nominal', ty: 'n', rp: 1, c: r => r.nominal }, 'tgl_pengajuan', 'status', 'tgl_dibayar', { l: 'Keputusan', raw: 1, c: decideHn }],
                     { rows: urut(DB.honor, ['Diajukan', 'Belum diajukan', 'Dibayar']) })
                 : '';
 
@@ -667,7 +698,8 @@ export const P = {
         const aksi = r => `<div class="act"><button class="btn sm p" data-a="approve" data-id="${r.id}">✔ Setujui</button><button class="btn sm dg" data-a="reject" data-id="${r.id}">✕ Tolak</button></div>`;
         const hasil = r => bd(r.status == 'approved' ? 'Disetujui' : 'Ditolak') + (r.note ? ` <span class="muted">— ${esc(r.note)}</span>` : '');
         const row = (r, act) => `<tr><td>${r.requested_at ? fd(String(r.requested_at).slice(0, 10)) : ''}</td><td>${esc(r.requested_by || '')}</td><td>${esc(TABLE_LABELS[r.table_name] || r.table_name)}</td><td>${esc(ACT_LABEL[r.action] || r.action)}</td><td style="max-width:360px;white-space:normal">${ringkas(r)}</td><td>${act ? aksi(r) : hasil(r)}</td></tr>`;
-        const apvTable = (title, list, act) => `<div class="card"><div class="ch"><h3>${title}</h3></div><div class="tw"><table><thead><tr><th>Tanggal</th><th>Diajukan oleh</th><th>Tabel</th><th>Aksi</th><th>Rincian</th><th>${act ? 'Keputusan' : 'Status'}</th></tr></thead><tbody>${list.length ? list.map(r => row(r, act)).join('') : '<tr><td colspan="99" class="empty">Belum ada data</td></tr>'}</tbody></table></div></div>`;
+        const bulkBtns = (list, gid) => `<button class="btn sm p" data-a="approveall" data-v="${gid}" title="Setujui semua pengajuan yang menunggu di menu ini">✔ Setujui semua (${list.length})</button><button class="btn sm dg" data-a="rejectall" data-v="${gid}" title="Tolak semua pengajuan yang menunggu di menu ini">✕ Tolak semua (${list.length})</button>`;
+        const apvTable = (title, list, act) => `<div class="card"><div class="ch"><h3>${title}</h3>${act && list.length ? bulkBtns(list, g.id) : ''}</div><div class="tw"><table><thead><tr><th>Tanggal</th><th>Diajukan oleh</th><th>Tabel</th><th>Aksi</th><th>Rincian</th><th>${act ? 'Keputusan' : 'Status'}</th></tr></thead><tbody>${list.length ? list.map(r => row(r, act)).join('') : '<tr><td colspan="99" class="empty">Belum ada data</td></tr>'}</tbody></table></div></div>`;
 
         return head('Persetujuan & Keputusan', 'Pilih menu di bawah. Setiap menu punya tabelnya sendiri agar tidak tercampur.') +
             kpis([kpi('Menunggu persetujuan', cnt(all, r => r.status == 'pending')), kpi('Disetujui', cnt(all, r => r.status == 'approved'), '', 2), kpi('Ditolak', cnt(all, r => r.status == 'rejected'), '', 3)]) +

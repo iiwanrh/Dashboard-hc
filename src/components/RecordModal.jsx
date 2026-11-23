@@ -4,6 +4,7 @@ import { T, DB } from '../core.js';
 import { api } from '../api.js';
 import { toast } from '../toast.js';
 import { STATUS_RULES, isSuperStatus } from '../../lib/statusRules.js';
+import KaryawanPicker from './KaryawanPicker.jsx';
 
 // ---------- modal tambah / ubah data (form React, controlled input) ----------
 export default function RecordModal({ table, id, def, onClose, onSaved }) {
@@ -53,8 +54,12 @@ export default function RecordModal({ table, id, def, onClose, onSaved }) {
         </>
       );
     }
+    // Pilih karyawan: kotak pencarian NIK / nama (daftar bisa mencapai ratusan karyawan)
+    if (f.ty === 'k') {
+      return <KaryawanPicker value={v} onChange={(nik) => set(f.k, nik)} options={DB.karyawan} className={cls} />;
+    }
     if ('sbk'.includes(f.ty)) {
-      let opts = f.ty === 'k' ? DB.karyawan.map((k) => [k.nik, k.nik + ' — ' + k.nama]) : f.o.map((x) => [x, x]);
+      let opts = f.o.map((x) => [x, x]);
       if (isStatus) opts = rule.adminValues.map((x) => [x, x]);
       return (
         <>
@@ -85,12 +90,16 @@ export default function RecordModal({ table, id, def, onClose, onSaved }) {
         <h3 className="text-lg font-semibold mb-4">{id ? 'Ubah' : 'Tambah'} data</h3>
         {err && <div className="bg-red-50 text-red-700 text-sm rounded-lg px-3 py-2 mb-3">{err}</div>}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {fields.map((f) => (
-            <label key={f.k} className="flex flex-col gap-1 text-xs text-slate-500 dark:text-slate-300">
-              {f.l}
-              {Field(f)}
-            </label>
-          ))}
+          {fields.map((f) => {
+            // kolom pilih-karyawan memakai <div> (bukan <label>) agar klik pada daftar hasil pencarian tidak diteruskan ke input
+            const Wrap = f.ty === 'k' ? 'div' : 'label';
+            return (
+              <Wrap key={f.k} className="flex flex-col gap-1 text-xs text-slate-500 dark:text-slate-300">
+                {f.l}
+                {Field(f)}
+              </Wrap>
+            );
+          })}
         </div>
         <div className="flex justify-end gap-2 mt-5">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-600 text-sm hover:border-indigo-400">Batal</button>

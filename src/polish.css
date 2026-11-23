@@ -47,3 +47,7 @@ tbody tr:hover td{background:var(--rowhov)}
 @keyframes spin{to{transform:rotate(360deg)}}
 
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* bar tombol massal (Setujui semua / Tolak semua) di halaman Persetujuan */
+.bulkbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:10px 14px;background:var(--thbg);border:1px solid var(--l);border-radius:12px;font-size:13px}
+.ch .btn.sm{white-space:nowrap;flex-shrink:0}
